@@ -322,7 +322,7 @@ function seedSqliteIfEmpty(db: DatabaseSync) {
 }
 
 async function ensureFirebaseSeeded() {
-  const fb = getFirebaseAdmin();
+  const fb = await getFirebaseAdmin();
   if (!fb) return;
   const now = new Date().toISOString();
 
@@ -370,7 +370,7 @@ async function ensureFirebaseSeeded() {
 
 export async function verifyAdminCredentials(email: string, password: string): Promise<boolean> {
   const normalized = email.trim().toLowerCase();
-  const fb = getFirebaseAdmin();
+  const fb = await getFirebaseAdmin();
 
   if (fb) {
     await ensureFirebaseSeeded();
@@ -384,7 +384,13 @@ export async function verifyAdminCredentials(email: string, password: string): P
     return verifyPassword(password, data.passwordHash);
   }
 
-  const db = getSqlite();
+  const db = getSqliteOrNull();
+  if (!db) {
+    const fallbackEmail = (process.env.ADMIN_EMAIL || "baby").trim().toLowerCase();
+    const fallbackPass = process.env.ADMIN_PASSWORD || "1234";
+    return normalized === fallbackEmail && password === fallbackPass;
+  }
+
   const row = db
     .prepare("SELECT password_hash FROM admin_users WHERE email = ?")
     .get(normalized) as { password_hash: string } | undefined;
@@ -395,7 +401,7 @@ export async function verifyAdminCredentials(email: string, password: string): P
 export async function updateAdminPassword(email: string, newPassword: string): Promise<void> {
   const normalized = email.trim().toLowerCase();
   const newHash = hashPassword(newPassword);
-  const fb = getFirebaseAdmin();
+  const fb = await getFirebaseAdmin();
 
   if (fb) {
     const snap = await fb.db
@@ -414,7 +420,7 @@ export async function updateAdminPassword(email: string, newPassword: string): P
 }
 
 export async function getSiteDocument(): Promise<SiteDocument> {
-  const fb = getFirebaseAdmin();
+  const fb = await getFirebaseAdmin();
   if (fb) {
     await ensureFirebaseSeeded();
     const [pubSnap, draftSnap] = await Promise.all([
@@ -460,7 +466,7 @@ export async function saveDraftContent(
 ): Promise<SiteDocument> {
   const now = new Date().toISOString();
   const normalized = mergeWithDefaults(content);
-  const fb = getFirebaseAdmin();
+  const fb = await getFirebaseAdmin();
 
   if (fb) {
     await ensureFirebaseSeeded();
@@ -503,7 +509,7 @@ export async function saveDraftContent(
 export async function publishDraftChanges(): Promise<SiteDocument> {
   const now = new Date().toISOString();
   const doc = await getSiteDocument();
-  const fb = getFirebaseAdmin();
+  const fb = await getFirebaseAdmin();
 
   if (fb) {
     await Promise.all([
@@ -529,7 +535,7 @@ export async function publishDraftChanges(): Promise<SiteDocument> {
 }
 
 export async function listAlbums(): Promise<Album[]> {
-  const fb = getFirebaseAdmin();
+  const fb = await getFirebaseAdmin();
   if (fb) {
     await ensureFirebaseSeeded();
     const snap = await fb.db.collection("albums").orderBy("sortOrder", "asc").get();
@@ -569,7 +575,7 @@ export async function createAlbum(input: { name: string; description: string }):
     createdAt: now,
   };
 
-  const fb = getFirebaseAdmin();
+  const fb = await getFirebaseAdmin();
   if (fb) {
     await fb.db.collection("albums").doc(album.id).set(album);
     return album;
@@ -584,7 +590,7 @@ export async function createAlbum(input: { name: string; description: string }):
 }
 
 export async function deleteAlbum(id: string): Promise<void> {
-  const fb = getFirebaseAdmin();
+  const fb = await getFirebaseAdmin();
   if (fb) {
     await fb.db.collection("albums").doc(id).delete();
     const memSnap = await fb.db.collection("memories").where("albumId", "==", id).get();
@@ -601,7 +607,7 @@ export async function deleteAlbum(id: string): Promise<void> {
 }
 
 export async function listMemories(): Promise<MemoryItem[]> {
-  const fb = getFirebaseAdmin();
+  const fb = await getFirebaseAdmin();
   if (fb) {
     const snap = await fb.db.collection("memories").orderBy("sortOrder", "asc").get();
     return snap.docs.map((d) => d.data() as MemoryItem);
@@ -655,7 +661,7 @@ export async function createMemory(
     createdAt: now,
   };
 
-  const fb = getFirebaseAdmin();
+  const fb = await getFirebaseAdmin();
   if (fb) {
     await fb.db.collection("memories").doc(item.id).set(item);
     return item;
@@ -708,7 +714,7 @@ export async function updateMemory(
   ) as typeof patch;
   const updated: MemoryItem = { ...current, ...cleanPatch };
 
-  const fb = getFirebaseAdmin();
+  const fb = await getFirebaseAdmin();
   if (fb) {
     await fb.db.collection("memories").doc(id).set(updated);
     return updated;
@@ -735,7 +741,7 @@ export async function updateMemory(
 }
 
 export async function reorderMemories(orderedIds: string[]): Promise<void> {
-  const fb = getFirebaseAdmin();
+  const fb = await getFirebaseAdmin();
   if (fb) {
     const batch = fb.db.batch();
     orderedIds.forEach((id, index) => {
@@ -758,7 +764,7 @@ export async function deleteMemory(id: string): Promise<void> {
     await deleteUploadedFileByUrl(target.mediaUrl);
   }
 
-  const fb = getFirebaseAdmin();
+  const fb = await getFirebaseAdmin();
   if (fb) {
     await fb.db.collection("memories").doc(id).delete();
     return;
@@ -770,7 +776,7 @@ export async function deleteMemory(id: string): Promise<void> {
 }
 
 export async function listMilestones(): Promise<TimelineMilestone[]> {
-  const fb = getFirebaseAdmin();
+  const fb = await getFirebaseAdmin();
   if (fb) {
     await ensureFirebaseSeeded();
     const snap = await fb.db.collection("milestones").orderBy("sortOrder", "asc").get();
@@ -823,7 +829,7 @@ export async function createMilestone(
     createdAt: now,
   };
 
-  const fb = getFirebaseAdmin();
+  const fb = await getFirebaseAdmin();
   if (fb) {
     await fb.db.collection("milestones").doc(item.id).set(item);
     return item;
@@ -864,7 +870,7 @@ export async function updateMilestone(
   const monthIndex = Number.isNaN(monthPart) ? current.monthIndex : Math.min(11, Math.max(0, monthPart));
   const updated: TimelineMilestone = { ...current, ...cleanPatch, date: nextDate, monthIndex };
 
-  const fb = getFirebaseAdmin();
+  const fb = await getFirebaseAdmin();
   if (fb) {
     await fb.db.collection("milestones").doc(id).set(updated);
     return updated;
@@ -890,7 +896,7 @@ export async function updateMilestone(
 }
 
 export async function reorderMilestones(orderedIds: string[]): Promise<void> {
-  const fb = getFirebaseAdmin();
+  const fb = await getFirebaseAdmin();
   if (fb) {
     const batch = fb.db.batch();
     orderedIds.forEach((id, index) => {
@@ -913,7 +919,7 @@ export async function deleteMilestone(id: string): Promise<void> {
     await deleteUploadedFileByUrl(target.mediaUrl);
   }
 
-  const fb = getFirebaseAdmin();
+  const fb = await getFirebaseAdmin();
   if (fb) {
     await fb.db.collection("milestones").doc(id).delete();
     return;
@@ -925,7 +931,7 @@ export async function deleteMilestone(id: string): Promise<void> {
 }
 
 export async function listMusicTracks(): Promise<MusicTrack[]> {
-  const fb = getFirebaseAdmin();
+  const fb = await getFirebaseAdmin();
   if (fb) {
     const snap = await fb.db.collection("music_tracks").orderBy("createdAt", "desc").get();
     return snap.docs.map((d) => d.data() as MusicTrack);
@@ -966,7 +972,7 @@ export async function createMusicTrack(
     createdAt: now,
   };
 
-  const fb = getFirebaseAdmin();
+  const fb = await getFirebaseAdmin();
   if (fb) {
     if (track.isDefault) {
       const snap = await fb.db.collection("music_tracks").get();
@@ -999,7 +1005,7 @@ export async function createMusicTrack(
 }
 
 export async function setDefaultMusicTrack(id: string): Promise<void> {
-  const fb = getFirebaseAdmin();
+  const fb = await getFirebaseAdmin();
   if (fb) {
     const snap = await fb.db.collection("music_tracks").get();
     for (const d of snap.docs) {
@@ -1020,7 +1026,7 @@ export async function deleteMusicTrack(id: string): Promise<void> {
     await deleteUploadedFileByUrl(target.url);
   }
 
-  const fb = getFirebaseAdmin();
+  const fb = await getFirebaseAdmin();
   if (fb) {
     await fb.db.collection("music_tracks").doc(id).delete();
     return;
@@ -1060,7 +1066,7 @@ export async function saveUploadedFile(
   }
 
   // 2. Upload/mirror to Firebase Storage under public-media/nwwish/<tab-folder> when configured
-  const fb = getFirebaseAdmin();
+  const fb = await getFirebaseAdmin();
   if (fb) {
     const bucket = fb.storage.bucket();
     const objectPath = `public-media/nwwish/${folder}/${filename}`;
@@ -1176,7 +1182,7 @@ export async function getPublicSiteBundle(previewMode = false): Promise<FullSite
 }
 
 export async function listFeedbackEntries(): Promise<FeedbackEntry[]> {
-  const fb = getFirebaseAdmin();
+  const fb = await getFirebaseAdmin();
   if (fb) {
     const snap = await fb.db.collection("feedback").orderBy("createdAt", "desc").get();
     return snap.docs.map((d) => {
@@ -1220,7 +1226,7 @@ export async function createFeedbackEntry(input: {
     createdAt: new Date().toISOString(),
   };
 
-  const fb = getFirebaseAdmin();
+  const fb = await getFirebaseAdmin();
   if (fb) {
     await fb.db.collection("feedback").doc(entry.id).set(entry);
     return entry;
@@ -1235,7 +1241,7 @@ export async function createFeedbackEntry(input: {
 }
 
 export async function deleteFeedbackEntry(id: string): Promise<void> {
-  const fb = getFirebaseAdmin();
+  const fb = await getFirebaseAdmin();
   if (fb) {
     await fb.db.collection("feedback").doc(id).delete();
     return;
